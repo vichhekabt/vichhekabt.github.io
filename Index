@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Counting Day</title>
+  <meta name="description" content="Counting days since a chosen start date" />
+  <style>
+    :root{--accent:#1e90ff;--muted:#666;--bg:#f9fbff}
+    *{box-sizing:border-box}
+    body{font-family:Inter,system-ui,Arial; margin:0; background:var(--bg); color:#111}
+    .wrap{max-width:900px;margin:48px auto;padding:24px}
+    header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+    h1{margin:.2rem 0}
+    .card{background:#fff;padding:20px;border-radius:12px;box-shadow:0 6px 18px rgba(10,10,30,0.04);border:1px solid #eef2ff}
+    .counter{font-size:64px;font-weight:700;color:var(--accent);letter-spacing:-1px}
+    .sub{color:var(--muted);margin-top:6px}
+    .controls{display:flex;gap:12px;flex-wrap:wrap;margin-top:16px}
+    input[type="date"]{padding:8px 10px;border-radius:8px;border:1px solid #ddd}
+    button{padding:8px 12px;border-radius:8px;border:0;background:var(--accent);color:#fff;font-weight:600;cursor:pointer}
+    .hint{font-size:.9rem;color:var(--muted);margin-top:12px}
+    footer{margin-top:28px;color:var(--muted);font-size:.9rem}
+    @media(max-width:560px){ .counter{font-size:44px}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Counting Day</h1>
+        <div class="sub">Days since your chosen start date</div>
+      </div>
+      <div style="text-align:right">
+        <div id="siteUrl" style="font-size:.95rem;color:var(--muted)"></div>
+      </div>
+    </header>
+
+    <section class="card" id="mainCard" aria-live="polite">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
+        <div>
+          <div class="counter" id="daysCount">—</div>
+          <div class="sub" id="sinceText">Loading...</div>
+        </div>
+
+        <div style="min-width:220px;text-align:right">
+          <div style="font-size:.95rem;color:var(--muted)">Start date</div>
+          <div style="margin-top:8px;font-weight:600" id="startDateDisplay">—</div>
+          <div class="hint" id="sourceHint">source: startdate.txt (recommended)</div>
+        </div>
+      </div>
+
+      <div class="controls" style="margin-top:18px">
+        <div>
+          <label for="previewDate" style="display:block;font-size:.95rem;color:var(--muted)">Preview new start date</label>
+          <input id="previewDate" type="date" />
+        </div>
+        <div style="display:flex;align-items:end;gap:8px">
+          <button id="previewBtn">Preview</button>
+          <button id="resetBtn" style="background:#666">Reset</button>
+        </div>
+      </div>
+
+      <div class="hint" style="margin-top:14px">
+        To **make the change permanent for everyone**, open the repository and update the file <code>startdate.txt</code> (put a single line like <code>2025-11-01</code>).
+      </div>
+    </section>
+
+    <footer>
+      <div>How to update permanently: In your repo ( <strong>vichhekabt.github.io</strong> ) add or edit <code>startdate.txt</code> at the site root with one line: <code>YYYY-MM-DD</code>.</div>
+    </footer>
+  </div>
+
+<script>
+(async function(){
+  // Helpers
+  const el = id => document.getElementById(id)
+  const parseDateISO = s => {
+    if(!s) return null
+    // accept YYYY-MM-DD only
+    const m = s.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/)
+    if(!m) return null
+    const [_, y, mo, d] = m.map((v,i)=>v) // keep strings
+    const dt = new Date(`${y}-${mo}-${d}T00:00:00`)
+    // validate
+    if(isNaN(dt)) return null
+    return dt
+  }
+  const daysBetweenInclusive = (start, now) => {
+    const ms = 24*60*60*1000
+    // floor difference in days, then +1 for inclusive counting
+    const diff = Math.floor((now.setHours(0,0,0,0) - start.setHours(0,0,0,0)) / ms) + 1
+    return diff
+  }
+
+  // Try sources in order:
+  // 1) repo file /startdate.txt
+  // 2) URL param ?start=YYYY-MM-DD
+  // 3) localStorage saved date
+  // 4) default to today (as fallback)
+
+  async function fetchStartFromRepo(){
+    try {
+      // fetch the file at site root
+      const r = await fetch('/startdate.txt', {cache: "no-store"})
+      if(!r.ok) return null
+      const txt = (await r.text()).split(/\r?\n/)[0].trim()
+      return parseDateISO(txt)
+    } catch(e){
+      return null
+    }
+  }
+
+  function getStartFromUrl(){
+    try {
+      const url = new URL(location.href)
+      const v = url.searchParams.get('start')
+      return parseDateISO(v)
+    } catch(e){return null}
+  }
+
+  function getStartFromLocal(){
+    const v = localStorage.getItem('counting_startdate') || ''
+    return parseDateISO(v)
+  }
+
+  function saveLocalStart(s){
+    if(s) localStorage.setItem('counting_startdate', s)
+    else localStorage.removeItem('counting_startdate')
+  }
+
+  function render(startDateSource, startDateObj){
+    const now = new Date()
+    el('siteUrl').textContent = location.hostname + location.pathname.replace(/\/index\.html$/,'')
+    if(!startDateObj){
+      el('daysCount').textContent = '—'
+      el('sinceText').textContent = 'No valid start date found.'
+      el('startDateDisplay').textContent = '—'
+      el('sourceHint').textContent = 'No source (create startdate.txt or add ?start=YYYY-MM-DD)'
+      return
+    }
+    const sd = new Date(startDateObj.getTime())
+    const cnt = daysBetweenInclusive(sd, new Date(now.getTime()))
+    el('daysCount').textContent = (cnt >= 0 ? cnt : '0')
+    el('sinceText').textContent = cnt >= 0
+      ? `Day ${cnt} — counting from ${sd.toISOString().slice(0,10)} (inclusive)`
+      : `Start date ${sd.toISOString().slice(0,10)} is in the future`
+    el('startDateDisplay').textContent = sd.toISOString().slice(0,10)
+    el('sourceHint').textContent = `source: ${startDateSource}`
+    el('previewDate').value = sd.toISOString().slice(0,10)
+  }
+
+  // Determine start date
+  let start = await fetchStartFromRepo()
+  let source = 'startdate.txt (repo)'
+  if(!start){
+    start = getStartFromUrl()
+    source = start ? 'URL param ?start=' : 'localStorage'
+  }
+  if(!start){
+    start = getStartFromLocal()
+    source = start ? 'localStorage' : null
+  }
+  if(!start){
+    // fallback to today
+    const t = new Date()
+    start = new Date(t.getFullYear(), t.getMonth(), t.getDate())
+    source = 'fallback (today)'
+  }
+
+  render(source, start)
+
+  // Buttons
+  el('previewBtn').addEventListener('click', ()=>{
+    const v = el('previewDate').value
+    const nd = parseDateISO(v)
+    if(!nd){
+      alert('Please enter a valid date (YYYY-MM-DD).')
+      return
+    }
+    saveLocalStart(v) // preview saved to localStorage so you see consistent preview on refresh
+    render('preview (localStorage)', nd)
+    alert('Preview applied locally. To make permanent for everyone: edit startdate.txt in your repo with the date.')
+  })
+
+  el('resetBtn').addEventListener('click', ()=>{
+    saveLocalStart('')
+    // Attempt to re-fetch repo file (in case you updated it)
+    fetchStartFromRepo().then(s=>{
+      if(s) render('startdate.txt (repo)', s)
+      else {
+        const urlD = getStartFromUrl()
+        if(urlD) render('URL param ?start', urlD)
+        else {
+          const today = new Date(); today.setHours(0,0,0,0)
+          render('fallback (today)', today)
+        }
+      }
+    })
+  })
+
+  // Update live at midnight boundary (optional)
+  // compute ms until next midnight then reload display
+  const now = new Date()
+  const msToMidnight = (new Date(now.getFullYear(), now.getMonth(), now.getDate()+1) - now) + 2000
+  setTimeout(()=>{ render(source, start) }, msToMidnight)
+
+})();
+</script>
+</body>
+</html>
